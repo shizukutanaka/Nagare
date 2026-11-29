@@ -277,6 +277,90 @@ test('computeSubtree aggregates child reports and ignores junk', () => {
   assert.equal(core.computeSubtree(3, [10, 20]), 33);
 });
 
+// ---------- settings sanitization ----------
+function settingsDefaults() {
+  return {
+    name: '',
+    stun: 'stun:stun.l.google.com:19302\nstun:stun1.l.google.com:19302',
+    turnUrl: '',
+    turnUser: '',
+    turnPass: '',
+    maxChildren: 3,
+    maxDepth: 4
+  };
+}
+
+test('sanitizeSettings returns a copy of defaults for non-object, array, or null saved settings', () => {
+  const defaults = settingsDefaults();
+  for (const saved of [null, undefined, 42, 'x', true, []]) {
+    const result = core.sanitizeSettings(saved, defaults);
+    assert.deepEqual(result, defaults, JSON.stringify(saved));
+    assert.notEqual(result, defaults);
+  }
+});
+
+test('sanitizeSettings only accepts string fields when they are strings', () => {
+  const defaults = settingsDefaults();
+  for (const badStun of [42, null]) {
+    const result = core.sanitizeSettings({ stun: badStun }, defaults);
+    assert.equal(result.stun, defaults.stun);
+    assert.equal(typeof result.stun, 'string');
+    assert.doesNotThrow(() => result.stun.split(/\n/));
+  }
+  const result = core.sanitizeSettings({
+    name: 42,
+    stun: null,
+    turnUrl: {},
+    turnUser: [],
+    turnPass: true
+  }, defaults);
+  for (const key of ['name', 'stun', 'turnUrl', 'turnUser', 'turnPass']) {
+    assert.equal(result[key], defaults[key], key);
+  }
+});
+
+test('sanitizeSettings clamps integer tree limits to the documented ranges', () => {
+  const defaults = settingsDefaults();
+  assert.equal(core.sanitizeSettings({ maxChildren: 999 }, defaults).maxChildren, 6);
+  assert.equal(core.sanitizeSettings({ maxChildren: 0 }, defaults).maxChildren, 1);
+  assert.equal(core.sanitizeSettings({ maxDepth: 99 }, defaults).maxDepth, 8);
+  assert.equal(core.sanitizeSettings({ maxDepth: -5 }, defaults).maxDepth, 1);
+});
+
+test('sanitizeSettings uses defaults for non-integer tree limits', () => {
+  const defaults = settingsDefaults();
+  for (const bad of ['4', 2.5, true, null]) {
+    assert.equal(core.sanitizeSettings({ maxChildren: bad }, defaults).maxChildren, defaults.maxChildren);
+    assert.equal(core.sanitizeSettings({ maxDepth: bad }, defaults).maxDepth, defaults.maxDepth);
+  }
+});
+
+test('sanitizeSettings preserves a valid saved settings round-trip', () => {
+  const saved = {
+    name: 'Alice',
+    stun: 'stun:stun.example.com:3478',
+    turnUrl: 'turn:turn.example.com:3478',
+    turnUser: 'user',
+    turnPass: 'pass',
+    maxChildren: 6,
+    maxDepth: 8
+  };
+  const result = core.sanitizeSettings(JSON.parse(JSON.stringify(saved)), settingsDefaults());
+  assert.deepEqual(result, saved);
+});
+
+test('sanitizeSettings does not mutate the defaults object', () => {
+  const defaults = settingsDefaults();
+  const before = Object.assign({}, defaults);
+  core.sanitizeSettings({
+    name: 'Alice',
+    stun: 'stun:stun.example.com:3478',
+    maxChildren: 999,
+    maxDepth: -5
+  }, defaults);
+  assert.deepEqual(defaults, before);
+});
+
 // ---------- data channel protocol ----------
 test('protocol messages round-trip through parseMessage', () => {
   const chat = core.msgChat('m1', 'Alice', 'こんにちは', 1730000000000);

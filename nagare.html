@@ -365,6 +365,24 @@
     return total;
   }
 
+  // ---------- settings sanitization ----------
+  var SETTINGS_STRING_KEYS = ['name', 'stun', 'turnUrl', 'turnUser', 'turnPass'];
+  function clampIntSetting(value, fallback, min, max) {
+    if (!Number.isInteger(value)) return fallback;
+    return Math.min(max, Math.max(min, value));
+  }
+  function sanitizeSettings(saved, defaults) {
+    var clean = {};
+    var hasSaved = !!saved && typeof saved === 'object' && !Array.isArray(saved);
+    for (var i = 0; i < SETTINGS_STRING_KEYS.length; i++) {
+      var key = SETTINGS_STRING_KEYS[i];
+      clean[key] = hasSaved && typeof saved[key] === 'string' ? saved[key] : defaults[key];
+    }
+    clean.maxChildren = clampIntSetting(hasSaved ? saved.maxChildren : undefined, defaults.maxChildren, 1, 6);
+    clean.maxDepth = clampIntSetting(hasSaved ? saved.maxDepth : undefined, defaults.maxDepth, 1, 8);
+    return clean;
+  }
+
   // ---------- quality presets ----------
   var QUALITY = {
     '1080p': { width: 1920, height: 1080, frameRate: 30, videoKbps: 4500 },
@@ -431,6 +449,7 @@
     maxViewers: maxViewers,
     estimateUplinkKbps: estimateUplinkKbps,
     computeSubtree: computeSubtree,
+    sanitizeSettings: sanitizeSettings,
     QUALITY: QUALITY,
     msgChat: msgChat,
     msgHello: msgHello,
@@ -571,10 +590,10 @@
     maxChildren: core.TREE_DEFAULTS.maxChildren, maxDepth: core.TREE_DEFAULTS.maxDepth
   };
   try {
-    var saved = JSON.parse(localStorage.getItem('nagare.settings') || 'null');
-    if (saved) for (var k in settings) if (saved[k] !== undefined) settings[k] = saved[k];
+    var parsed = JSON.parse(storageGet('nagare.settings') || 'null');
+    settings = core.sanitizeSettings(parsed, settings);
   } catch (e) { /* ignore */ }
-  function saveSettings() { try { localStorage.setItem('nagare.settings', JSON.stringify(settings)); } catch (e) { /* ignore */ } }
+  function saveSettings() { try { storageSet('nagare.settings', JSON.stringify(settings)); } catch (e) { /* ignore */ } }
   function bindSettings() {
     $('setName').value = settings.name;
     $('setStun').value = settings.stun;
@@ -1261,9 +1280,16 @@
       setLang: function (l) { lang = l; storageSet('nagare.lang', lang); applyI18n(); },
       setName: function (n) { $('setName').value = n; settings.name = n; saveSettings(); },
       setSettings: function (obj) {
-        if (obj.stun !== undefined) { settings.stun = obj.stun; $('setStun').value = obj.stun; }
-        if (obj.maxChildren !== undefined) { settings.maxChildren = obj.maxChildren; $('setMaxChildren').value = obj.maxChildren; }
-        if (obj.maxDepth !== undefined) { settings.maxDepth = obj.maxDepth; $('setMaxDepth').value = obj.maxDepth; }
+        obj = obj || {};
+        var candidate = {};
+        for (var k in settings) candidate[k] = settings[k];
+        if (obj.stun !== undefined) candidate.stun = obj.stun;
+        if (obj.maxChildren !== undefined) candidate.maxChildren = obj.maxChildren;
+        if (obj.maxDepth !== undefined) candidate.maxDepth = obj.maxDepth;
+        settings = core.sanitizeSettings(candidate, settings);
+        $('setStun').value = settings.stun;
+        $('setMaxChildren').value = settings.maxChildren;
+        $('setMaxDepth').value = settings.maxDepth;
         saveSettings();
       },
       startBroadcast: startBroadcast,
