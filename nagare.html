@@ -552,7 +552,12 @@
       'already-joined': 'Already joining', 'unknown': 'Unknown error'
     }
   };
-  var lang = localStorage.getItem('nagare.lang') || 'ja';
+  // localStorage can throw (blocked storage, private mode, strict file://
+  // policies). An unguarded read here would kill the whole UI script before
+  // anything renders, so every access goes through these helpers.
+  function storageGet(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+  function storageSet(key, value) { try { localStorage.setItem(key, value); } catch (e) { /* storage unavailable: keep running without persistence */ } }
+  var lang = storageGet('nagare.lang') || 'ja';
   function t(key) { return (I18N[lang] && I18N[lang][key]) || I18N.ja[key] || key; }
   function reasonText(r) {
     var d = REASONS[lang] || REASONS.ja;
@@ -1223,8 +1228,8 @@
     relayPanel.renderTexts();
     refreshAll();
   }
-  $('langJa').addEventListener('click', function () { lang = 'ja'; localStorage.setItem('nagare.lang', lang); applyI18n(); });
-  $('langEn').addEventListener('click', function () { lang = 'en'; localStorage.setItem('nagare.lang', lang); applyI18n(); });
+  $('langJa').addEventListener('click', function () { lang = 'ja'; storageSet('nagare.lang', lang); applyI18n(); });
+  $('langEn').addEventListener('click', function () { lang = 'en'; storageSet('nagare.lang', lang); applyI18n(); });
   $('btnStart').addEventListener('click', function () { startBroadcast().catch(function () { /* reason shown */ }); });
   $('btnStop').addEventListener('click', stopBroadcast);
   $('srcQuality').addEventListener('change', updateUplinkEstimate);
@@ -1253,7 +1258,7 @@
   window.NAGARE = {
     core: core,
     api: {
-      setLang: function (l) { lang = l; localStorage.setItem('nagare.lang', lang); applyI18n(); },
+      setLang: function (l) { lang = l; storageSet('nagare.lang', lang); applyI18n(); },
       setName: function (n) { $('setName').value = n; settings.name = n; saveSettings(); },
       setSettings: function (obj) {
         if (obj.stun !== undefined) { settings.stun = obj.stun; $('setStun').value = obj.stun; }

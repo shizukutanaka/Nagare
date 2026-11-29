@@ -302,6 +302,42 @@ test('parseMessage rejects malformed input instead of throwing', () => {
   assert.equal(core.parseMessage('{"type":"hello","name":"a","depth":-2}'), null);
 });
 
+// ---------- storage guard ----------
+// localStorage can throw (blocked storage, private mode, strict file://
+// policies). The UI script reads it at startup; an unguarded throw there
+// would kill the whole UI before anything renders.
+test('UI storage helpers survive a throwing localStorage', () => {
+  const uiStart = html.indexOf('<script>', html.indexOf(endMark));
+  const uiEnd = html.indexOf('</script>', uiStart);
+  assert.ok(uiStart >= 0 && uiEnd > uiStart, 'UI script block must exist');
+  const ui = html.slice(uiStart, uiEnd);
+  const getFn = ui.match(/function storageGet\(key\) \{[^\n]*\}/);
+  const setFn = ui.match(/function storageSet\(key, value\) \{[^\n]*\}/);
+  assert.ok(getFn && setFn, 'UI script must define storageGet/storageSet helpers');
+  const ctx = {
+    localStorage: {
+      getItem() { throw new Error('blocked'); },
+      setItem() { throw new Error('blocked'); }
+    }
+  };
+  vm.createContext(ctx);
+  vm.runInContext(getFn[0] + '\n' + setFn[0] + '\nthis.g = storageGet("nagare.lang"); storageSet("nagare.lang", "en");', ctx);
+  assert.equal(ctx.g, null);
+});
+
+test('UI script has no unguarded localStorage access', () => {
+  const uiStart = html.indexOf('<script>', html.indexOf(endMark));
+  const uiEnd = html.indexOf('</script>', uiStart);
+  let ui = html.slice(uiStart, uiEnd);
+  // Strip the guarded sites: the two helpers, the settings load try block
+  // and saveSettings (both already wrap their accesses in try/catch).
+  ui = ui.replace(/function storageGet\(key\) \{[^\n]*\}/, '');
+  ui = ui.replace(/function storageSet\(key, value\) \{[^\n]*\}/, '');
+  ui = ui.replace(/try \{\n    var saved = JSON\.parse\(localStorage[\s\S]*?catch \(e\) \{ \/\* ignore \*\/ \}/, '');
+  ui = ui.replace(/function saveSettings\(\) \{[^\n]*\}/, '');
+  assert.ok(!ui.includes('localStorage.'), 'every localStorage access in the UI script must be guarded');
+});
+
 // ---------- quality presets ----------
 test('quality presets are internally consistent', () => {
   for (const [name, q] of Object.entries(core.QUALITY)) {
