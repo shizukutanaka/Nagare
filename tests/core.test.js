@@ -201,6 +201,56 @@ test('validateSignalPayload checks each field', () => {
   }
 });
 
+test('validateSignalPayload enforces size and type limits', () => {
+  assert.equal(core.MAX_SDP_LEN, 65536);
+  assert.equal(core.MAX_ICE_CANDIDATES, 64);
+  assert.equal(core.MAX_CANDIDATE_LEN, 1024);
+  assert.equal(core.MAX_PEER_NAME_LEN, 200);
+  assert.equal(core.MAX_SIGNAL_DEPTH, 8);
+  assert.equal(core.validateSignalPayload(samplePayload('offer')).ok, true);
+
+  const validCandidate = () => ({ candidate: 'candidate:1 1 udp 2113937151 192.168.1.10 54321 typ host generation 0', sdpMid: '0', sdpMLineIndex: 0 });
+  const cases = [
+    p => { p.sdp = 'x'.repeat(core.MAX_SDP_LEN + 1); },
+    p => { p.ice = Array.from({ length: core.MAX_ICE_CANDIDATES + 1 }, validCandidate); },
+    p => { p.ice[0].candidate = 'x'.repeat(core.MAX_CANDIDATE_LEN + 1); },
+    p => { p.ice[0].sdpMid = 0; },
+    p => { p.ice[0].sdpMLineIndex = '0'; },
+    p => { p.meta.depth = core.MAX_SIGNAL_DEPTH + 1; },
+    p => { p.meta.name = 'x'.repeat(core.MAX_PEER_NAME_LEN + 1); }
+  ];
+  for (const mutate of cases) {
+    const p = samplePayload('offer');
+    mutate(p);
+    const r = core.validateSignalPayload(p);
+    assert.equal(r.ok, false);
+    assert.equal(r.reason, 'payload-invalid');
+  }
+});
+
+test('validateSignalPayload accepts exact payload limits', () => {
+  const p = samplePayload('answer');
+  p.sdp = 'x'.repeat(core.MAX_SDP_LEN);
+  p.ice = Array.from({ length: core.MAX_ICE_CANDIDATES }, () => ({
+    candidate: 'x'.repeat(core.MAX_CANDIDATE_LEN),
+    sdpMid: null,
+    sdpMLineIndex: null
+  }));
+  p.meta.depth = core.MAX_SIGNAL_DEPTH;
+  p.meta.name = 'x'.repeat(core.MAX_PEER_NAME_LEN);
+  assert.equal(core.validateSignalPayload(p).ok, true);
+});
+
+test('validateSignalPayload accepts missing ICE identification fields', () => {
+  const missingMid = samplePayload('offer');
+  delete missingMid.ice[0].sdpMid;
+  assert.equal(core.validateSignalPayload(missingMid).ok, true);
+
+  const missingLineIndex = samplePayload('offer');
+  delete missingLineIndex.ice[0].sdpMLineIndex;
+  assert.equal(core.validateSignalPayload(missingLineIndex).ok, true);
+});
+
 // ---------- state machine ----------
 test('session FSM follows the documented lifecycle', () => {
   const fsm = core.createFSM();
