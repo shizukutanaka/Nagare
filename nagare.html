@@ -401,6 +401,7 @@
 
   // ---------- data channel protocol ----------
   var MAX_CHAT_LEN = 2000;
+  var MAX_CHAT_ID_LEN = 128;
   function msgChat(id, from, text, ts) {
     return { type: 'chat', id: String(id), from: String(from || ''), text: String(text || ''), ts: ts || 0 };
   }
@@ -416,13 +417,14 @@
     if (!m || typeof m !== 'object' || typeof m.type !== 'string') return null;
     switch (m.type) {
       case 'chat':
-        if (typeof m.id !== 'string' || m.id.length === 0) return null;
-        if (typeof m.from !== 'string') return null;
+        if (typeof m.id !== 'string' || m.id.length === 0 || m.id.length > MAX_CHAT_ID_LEN) return null;
+        if (typeof m.from !== 'string' || m.from.length > MAX_PEER_NAME_LEN) return null;
         if (typeof m.text !== 'string' || m.text.length > MAX_CHAT_LEN) return null;
-        if (typeof m.ts !== 'number') return null;
+        if (!Number.isFinite(m.ts)) return null;
         return m;
       case 'hello':
-        if (typeof m.name !== 'string' || !isNonNegInt(m.depth)) return null;
+        if (typeof m.name !== 'string' || m.name.length > MAX_PEER_NAME_LEN) return null;
+        if (!isNonNegInt(m.depth) || m.depth > MAX_SIGNAL_DEPTH) return null;
         return m;
       case 'state':
         if (!isNonNegInt(m.subtree)) return null;
@@ -431,7 +433,7 @@
         if (!isNonNegInt(m.total)) return null;
         return m;
       case 'bye':
-        if (m.reason !== undefined && typeof m.reason !== 'string') return null;
+        if (m.reason !== undefined && (typeof m.reason !== 'string' || m.reason.length > MAX_PEER_NAME_LEN)) return null;
         return m;
       default:
         return null;
@@ -465,6 +467,7 @@
     msgBye: msgBye,
     parseMessage: parseMessage,
     MAX_CHAT_LEN: MAX_CHAT_LEN,
+    MAX_CHAT_ID_LEN: MAX_CHAT_ID_LEN,
     MAX_SDP_LEN: MAX_SDP_LEN,
     MAX_ICE_CANDIDATES: MAX_ICE_CANDIDATES,
     MAX_CANDIDATE_LEN: MAX_CANDIDATE_LEN,

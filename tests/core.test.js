@@ -436,6 +436,51 @@ test('parseMessage rejects malformed input instead of throwing', () => {
   assert.equal(core.parseMessage('{"type":"hello","name":"a","depth":-2}'), null);
 });
 
+test('parseMessage enforces data channel field limits', () => {
+  const maxChatIdLen = 128;
+  const chat = { type: 'chat', id: 'm', from: 'a', text: 'x', ts: 1 };
+  const cases = [
+    Object.assign({}, chat, { id: 1 }),
+    Object.assign({}, chat, { id: 'x'.repeat(maxChatIdLen + 1) }),
+    Object.assign({}, chat, { from: 1 }),
+    Object.assign({}, chat, { from: 'x'.repeat(core.MAX_PEER_NAME_LEN + 1) }),
+    { type: 'hello', name: 1, depth: 1 },
+    { type: 'hello', name: 'x'.repeat(core.MAX_PEER_NAME_LEN + 1), depth: 1 },
+    { type: 'hello', name: 'a', depth: 1.5 },
+    { type: 'hello', name: 'a', depth: core.MAX_SIGNAL_DEPTH + 1 },
+    { type: 'bye', reason: 'x'.repeat(core.MAX_PEER_NAME_LEN + 1) }
+  ];
+  for (const message of cases) {
+    assert.equal(core.parseMessage(JSON.stringify(message)), null, JSON.stringify(message));
+  }
+  assert.equal(core.MAX_CHAT_ID_LEN, maxChatIdLen);
+});
+
+test('parseMessage accepts exact data channel field limits', () => {
+  const chat = {
+    type: 'chat',
+    id: 'x'.repeat(128),
+    from: 'x'.repeat(core.MAX_PEER_NAME_LEN),
+    text: 'x',
+    ts: 1
+  };
+  const hello = {
+    type: 'hello',
+    name: 'x'.repeat(core.MAX_PEER_NAME_LEN),
+    depth: core.MAX_SIGNAL_DEPTH
+  };
+  const bye = { type: 'bye', reason: 'x'.repeat(core.MAX_PEER_NAME_LEN) };
+  assert.deepEqual(core.parseMessage(JSON.stringify(chat)), chat);
+  assert.deepEqual(core.parseMessage(JSON.stringify(hello)), hello);
+  assert.deepEqual(core.parseMessage(JSON.stringify(bye)), bye);
+  assert.equal(core.MAX_CHAT_ID_LEN, 128);
+});
+
+test('parseMessage rejects non-finite chat timestamps', () => {
+  assert.equal(core.parseMessage('{"type":"chat","id":"m","from":"a","text":"x","ts":1e999}'), null);
+  assert.equal(core.parseMessage('{"type":"chat","id":"m","from":"a","text":"x","ts":-1e999}'), null);
+});
+
 // ---------- storage guard ----------
 // localStorage can throw (blocked storage, private mode, strict file://
 // policies). The UI script reads it at startup; an unguarded throw there
