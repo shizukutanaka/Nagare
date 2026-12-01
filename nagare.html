@@ -204,6 +204,11 @@
 (function (global) {
   var CODE_PREFIX = 'NG';
   var CODE_VERSION = 1;
+  var MAX_SDP_LEN = 65536;
+  var MAX_ICE_CANDIDATES = 64;
+  var MAX_CANDIDATE_LEN = 1024;
+  var MAX_PEER_NAME_LEN = 200;
+  var MAX_SIGNAL_DEPTH = 8;
 
   // ---------- CRC32 (IEEE 802.3, polynomial 0xEDB88320) ----------
   var crcTable = null;
@@ -298,16 +303,18 @@
     if (!p || typeof p !== 'object') return fail('payload-invalid');
     if (p.v !== CODE_VERSION) return fail('code-version');
     if (p.kind !== 'offer' && p.kind !== 'answer') return fail('payload-invalid');
-    if (typeof p.sdp !== 'string' || p.sdp.length < 10) return fail('payload-invalid');
-    if (!Array.isArray(p.ice)) return fail('payload-invalid');
+    if (typeof p.sdp !== 'string' || p.sdp.length < 10 || p.sdp.length > MAX_SDP_LEN) return fail('payload-invalid');
+    if (!Array.isArray(p.ice) || p.ice.length > MAX_ICE_CANDIDATES) return fail('payload-invalid');
     for (var i = 0; i < p.ice.length; i++) {
       var c = p.ice[i];
-      if (!c || typeof c.candidate !== 'string') return fail('payload-invalid');
+      if (!c || typeof c.candidate !== 'string' || c.candidate.length > MAX_CANDIDATE_LEN) return fail('payload-invalid');
+      if (c.sdpMid !== null && c.sdpMid !== undefined && typeof c.sdpMid !== 'string') return fail('payload-invalid');
+      if (c.sdpMLineIndex !== null && c.sdpMLineIndex !== undefined && (!Number.isInteger(c.sdpMLineIndex) || c.sdpMLineIndex < 0)) return fail('payload-invalid');
     }
     if (!p.meta || typeof p.meta !== 'object') return fail('payload-invalid');
     if (p.meta.role !== 'origin' && p.meta.role !== 'relay') return fail('payload-invalid');
-    if (!Number.isInteger(p.meta.depth) || p.meta.depth < 0) return fail('payload-invalid');
-    if (typeof p.meta.name !== 'string') return fail('payload-invalid');
+    if (!Number.isInteger(p.meta.depth) || p.meta.depth < 0 || p.meta.depth > MAX_SIGNAL_DEPTH) return fail('payload-invalid');
+    if (typeof p.meta.name !== 'string' || p.meta.name.length > MAX_PEER_NAME_LEN) return fail('payload-invalid');
     return { ok: true };
   }
 
@@ -457,7 +464,12 @@
     msgAudience: msgAudience,
     msgBye: msgBye,
     parseMessage: parseMessage,
-    MAX_CHAT_LEN: MAX_CHAT_LEN
+    MAX_CHAT_LEN: MAX_CHAT_LEN,
+    MAX_SDP_LEN: MAX_SDP_LEN,
+    MAX_ICE_CANDIDATES: MAX_ICE_CANDIDATES,
+    MAX_CANDIDATE_LEN: MAX_CANDIDATE_LEN,
+    MAX_PEER_NAME_LEN: MAX_PEER_NAME_LEN,
+    MAX_SIGNAL_DEPTH: MAX_SIGNAL_DEPTH
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 // === NAGARE CORE END ===
