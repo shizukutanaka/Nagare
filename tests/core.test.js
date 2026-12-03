@@ -181,6 +181,36 @@ test('signal codec rejects structurally invalid payloads', async () => {
   assert.equal(dec.reason, 'payload-invalid');
 });
 
+test('signal codec rejects a compressed bomb before inflating past the raw limit', async () => {
+  const bomb = { pad: 'A'.repeat(1024 * 1024) };
+  const raw = new TextEncoder().encode(JSON.stringify(bomb));
+  const compressed = new Uint8Array(zlib.deflateRawSync(raw));
+  assert.ok(compressed.length < 262144, 'compressed bomb fixture must fit below the compressed-size cap');
+  const code = 'NG1.' + core.bytesToBase64Url(compressed) + '.' + core.crc32Hex(compressed);
+  const dec = await core.decodeSignal(code);
+  assert.equal(dec.ok, false);
+  assert.equal(dec.reason, 'code-too-large');
+});
+
+test('signal codec rejects compressed bytes larger than the raw limit', async () => {
+  const rnd = mulberry32(99);
+  const noiseBytes = new Uint8Array(360000);
+  for (let i = 0; i < noiseBytes.length; i++) noiseBytes[i] = Math.floor(rnd() * 256);
+  let noise = '';
+  for (let i = 0; i < noiseBytes.length; i++) noise += noiseBytes[i].toString(16).padStart(2, '0');
+  const raw = new TextEncoder().encode(JSON.stringify({ pad: noise }));
+  const compressed = new Uint8Array(zlib.deflateRawSync(raw));
+  assert.ok(compressed.length > 262144, 'test input must exceed the compressed-size cap');
+  const code = 'NG1.' + core.bytesToBase64Url(compressed) + '.' + core.crc32Hex(compressed);
+  const dec = await core.decodeSignal(code);
+  assert.equal(dec.ok, false);
+  assert.equal(dec.reason, 'code-too-large');
+});
+
+test('signal codec exposes the raw size limit constant', () => {
+  assert.equal(core.MAX_SIGNAL_RAW_LEN, 262144);
+});
+
 test('validateSignalPayload checks each field', () => {
   assert.equal(core.validateSignalPayload(samplePayload('answer')).ok, true);
   const cases = [
