@@ -209,6 +209,7 @@
   var MAX_CANDIDATE_LEN = 1024;
   var MAX_PEER_NAME_LEN = 200;
   var MAX_SIGNAL_DEPTH = 8;
+  var MAX_SIGNAL_RAW_LEN = 262144;
 
   // ---------- CRC32 (IEEE 802.3, polynomial 0xEDB88320) ----------
   var crcTable = null;
@@ -262,7 +263,29 @@
     return new Uint8Array(buf);
   }
   function deflateRaw(bytes) { return pump(bytes, new CompressionStream('deflate-raw')); }
-  function inflateRaw(bytes) { return pump(bytes, new DecompressionStream('deflate-raw')); }
+  async function inflateRawLimited(bytes, maxLen) {
+    var stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    var reader = stream.getReader();
+    var chunks = [];
+    var total = 0;
+    while (true) {
+      var next = await reader.read();
+      if (next.done) break;
+      total += next.value.byteLength;
+      if (total > maxLen) {
+        try { await reader.cancel(); } catch (e) { /* ignore */ }
+        return null;
+      }
+      chunks.push(next.value);
+    }
+    var out = new Uint8Array(total);
+    var offset = 0;
+    for (var i = 0; i < chunks.length; i++) {
+      out.set(chunks[i], offset);
+      offset += chunks[i].length;
+    }
+    return out;
+  }
 
   // ---------- signal codec ----------
   // Code format: NG<version>.<base64url(deflate-raw(JSON))>.<crc32hex>
@@ -289,9 +312,11 @@
     if (version !== CODE_VERSION) return fail('code-version');
     var compressed = base64UrlToBytes(parts[1]);
     if (!compressed) return fail('code-format');
+    if (compressed.length > MAX_SIGNAL_RAW_LEN) return fail('code-too-large');
     if (crc32Hex(compressed) !== parts[2].toLowerCase()) return fail('code-checksum');
     var raw;
-    try { raw = await inflateRaw(compressed); } catch (e) { return fail('code-corrupt'); }
+    try { raw = await inflateRawLimited(compressed, MAX_SIGNAL_RAW_LEN); } catch (e) { return fail('code-corrupt'); }
+    if (!raw) return fail('code-too-large');
     var payload;
     try { payload = JSON.parse(new TextDecoder().decode(raw)); } catch (e) { return fail('code-corrupt'); }
     var v = validateSignalPayload(payload);
@@ -472,7 +497,8 @@
     MAX_ICE_CANDIDATES: MAX_ICE_CANDIDATES,
     MAX_CANDIDATE_LEN: MAX_CANDIDATE_LEN,
     MAX_PEER_NAME_LEN: MAX_PEER_NAME_LEN,
-    MAX_SIGNAL_DEPTH: MAX_SIGNAL_DEPTH
+    MAX_SIGNAL_DEPTH: MAX_SIGNAL_DEPTH,
+    MAX_SIGNAL_RAW_LEN: MAX_SIGNAL_RAW_LEN
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 // === NAGARE CORE END ===
