@@ -511,6 +511,32 @@ test('parseMessage rejects non-finite chat timestamps', () => {
   assert.equal(core.parseMessage('{"type":"chat","id":"m","from":"a","text":"x","ts":-1e999}'), null);
 });
 
+test('parseMessage caps tree viewer counts at the maximum conforming tree size', () => {
+  assert.equal(core.MAX_TREE_VIEWERS, 2015538);
+  assert.equal(core.MAX_TREE_VIEWERS, core.maxViewers(6, 8));
+  const stateAtCap = { type: 'state', subtree: core.MAX_TREE_VIEWERS };
+  const audienceAtCap = { type: 'audience', total: core.MAX_TREE_VIEWERS };
+  assert.deepEqual(core.parseMessage(JSON.stringify(stateAtCap)), stateAtCap);
+  assert.deepEqual(core.parseMessage(JSON.stringify(audienceAtCap)), audienceAtCap);
+
+  const huge = Number.MAX_SAFE_INTEGER;
+  const cases = [
+    { type: 'state', subtree: core.MAX_TREE_VIEWERS + 1 },
+    { type: 'state', subtree: huge },
+    { type: 'audience', total: core.MAX_TREE_VIEWERS + 1 },
+    { type: 'audience', total: huge }
+  ];
+  for (const message of cases) {
+    assert.equal(core.parseMessage(JSON.stringify(message)), null, JSON.stringify(message));
+  }
+});
+
+test('parseMessage rejects negative chat timestamps and accepts zero', () => {
+  const zeroTs = { type: 'chat', id: 'm', from: 'a', text: 'x', ts: 0 };
+  assert.deepEqual(core.parseMessage(JSON.stringify(zeroTs)), zeroTs);
+  assert.equal(core.parseMessage(JSON.stringify(Object.assign({}, zeroTs, { ts: -1 }))), null);
+});
+
 // ---------- storage guard ----------
 // localStorage can throw (blocked storage, private mode, strict file://
 // policies). The UI script reads it at startup; an unguarded throw there
