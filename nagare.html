@@ -384,6 +384,8 @@
     for (var i = 0; i < depth; i++) { level *= fanout; total += level; }
     return total;
   }
+  // Settings clamp maxChildren to 6 and maxDepth to 8, so a conforming tree cannot exceed maxViewers(6, 8) = 2015538 viewers.
+  var MAX_TREE_VIEWERS = maxViewers(6, 8);
   // Estimated uplink including ~15% protocol overhead.
   function estimateUplinkKbps(perStreamKbps, children) {
     return Math.round(perStreamKbps * children * 1.15);
@@ -445,17 +447,17 @@
         if (typeof m.id !== 'string' || m.id.length === 0 || m.id.length > MAX_CHAT_ID_LEN) return null;
         if (typeof m.from !== 'string' || m.from.length > MAX_PEER_NAME_LEN) return null;
         if (typeof m.text !== 'string' || m.text.length > MAX_CHAT_LEN) return null;
-        if (!Number.isFinite(m.ts)) return null;
+        if (!Number.isFinite(m.ts) || m.ts < 0) return null;
         return m;
       case 'hello':
         if (typeof m.name !== 'string' || m.name.length > MAX_PEER_NAME_LEN) return null;
         if (!isNonNegInt(m.depth) || m.depth > MAX_SIGNAL_DEPTH) return null;
         return m;
       case 'state':
-        if (!isNonNegInt(m.subtree)) return null;
+        if (!isNonNegInt(m.subtree) || m.subtree > MAX_TREE_VIEWERS) return null;
         return m;
       case 'audience':
-        if (!isNonNegInt(m.total)) return null;
+        if (!isNonNegInt(m.total) || m.total > MAX_TREE_VIEWERS) return null;
         return m;
       case 'bye':
         if (m.reason !== undefined && (typeof m.reason !== 'string' || m.reason.length > MAX_PEER_NAME_LEN)) return null;
@@ -498,7 +500,8 @@
     MAX_CANDIDATE_LEN: MAX_CANDIDATE_LEN,
     MAX_PEER_NAME_LEN: MAX_PEER_NAME_LEN,
     MAX_SIGNAL_DEPTH: MAX_SIGNAL_DEPTH,
-    MAX_SIGNAL_RAW_LEN: MAX_SIGNAL_RAW_LEN
+    MAX_SIGNAL_RAW_LEN: MAX_SIGNAL_RAW_LEN,
+    MAX_TREE_VIEWERS: MAX_TREE_VIEWERS
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 // === NAGARE CORE END ===
