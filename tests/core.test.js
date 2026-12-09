@@ -649,6 +649,84 @@ test('UI script has no unguarded localStorage access', () => {
   assert.ok(!ui.includes('localStorage.'), 'every localStorage access in the UI script must be guarded');
 });
 
+// ---------- settings save path ----------
+// The settings UI input handler assigns raw field values to `settings`
+// directly, and api.setName did the same. Every mutation funnels through
+// saveSettings, so that is where the sanitize is unified: without it the
+// unbounded values persist (and drive iceConfig) until the load-time
+// sanitize on the next reload.
+function saveSettingsHarness() {
+  const uiStart = html.indexOf('<script>', html.indexOf(endMark));
+  const uiEnd = html.indexOf('</script>', uiStart);
+  assert.ok(uiStart >= 0 && uiEnd > uiStart, 'UI script block must exist');
+  const ui = html.slice(uiStart, uiEnd);
+  const defStunDecl = ui.match(/var DEF_STUN = [^\n]*\n/);
+  const defaultsDecl = ui.match(/var SETTINGS_DEFAULTS = \{[^}]*\};/);
+  const saveFn = ui.match(/function saveSettings\(\) \{[^\n]*\}/);
+  assert.ok(defStunDecl && defaultsDecl, 'UI script must define SETTINGS_DEFAULTS');
+  assert.ok(saveFn, 'UI script must define saveSettings');
+  const writes = [];
+  const ctx = {
+    core,
+    storageSet(key, value) { writes.push([key, value]); },
+    settings: null
+  };
+  vm.createContext(ctx);
+  vm.runInContext(defStunDecl[0] + defaultsDecl[0] + '\n' + saveFn[0], ctx);
+  return { ctx, writes };
+}
+
+test('UI saveSettings bounds raw values assigned through the UI paths before persisting', () => {
+  const { ctx, writes } = saveSettingsHarness();
+  ctx.settings = {
+    name: 'x'.repeat(5000),
+    stun: Array.from({ length: 5000 }, (_, i) => 'stun:s' + i + '.example.com:19302').join('\n'),
+    turnUrl: 'turn:' + 'u'.repeat(5000),
+    turnUser: 'u'.repeat(5000),
+    turnPass: 'p'.repeat(5000),
+    maxChildren: 999,
+    maxDepth: -3
+  };
+  vm.runInContext('saveSettings()', ctx);
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0][0], 'nagare.settings');
+  const saved = JSON.parse(writes[0][1]);
+  assert.equal(saved.name.length, core.MAX_PEER_NAME_LEN);
+  assert.equal(saved.stun.split('\n').length, core.MAX_ICE_SERVER_COUNT);
+  assert.ok(saved.stun.split('\n').every(line => line.length <= core.MAX_ICE_SERVER_URL_LEN));
+  assert.equal(saved.turnUrl.length, core.MAX_ICE_SERVER_URL_LEN);
+  assert.equal(saved.turnUser.length, core.MAX_TURN_CREDENTIAL_LEN);
+  assert.equal(saved.turnPass.length, core.MAX_TURN_CREDENTIAL_LEN);
+  assert.equal(saved.maxChildren, 6);
+  assert.equal(saved.maxDepth, 1);
+  // The in-memory object is replaced by the sanitized copy too, so the
+  // values iceConfig and myName consume are bounded in the same session,
+  // not just after a reload.
+  assert.deepEqual(ctx.settings, saved);
+});
+
+test('UI saveSettings defaults non-string fields and leaves conforming values unchanged', () => {
+  const { ctx, writes } = saveSettingsHarness();
+  ctx.settings = {
+    name: 42,
+    stun: 'stun:a.example.com:19302\nstun:b.example.com:19302',
+    turnUrl: 'turn:t.example.com:3478',
+    turnUser: 'user',
+    turnPass: 'secret',
+    maxChildren: 3,
+    maxDepth: 4
+  };
+  vm.runInContext('saveSettings()', ctx);
+  const saved = JSON.parse(writes[0][1]);
+  assert.equal(saved.name, '');
+  assert.equal(saved.stun, 'stun:a.example.com:19302\nstun:b.example.com:19302');
+  assert.equal(saved.turnUrl, 'turn:t.example.com:3478');
+  assert.equal(saved.turnUser, 'user');
+  assert.equal(saved.turnPass, 'secret');
+  assert.equal(saved.maxChildren, 3);
+  assert.equal(saved.maxDepth, 4);
+});
+
 // ---------- quality presets ----------
 test('quality presets are internally consistent', () => {
   for (const [name, q] of Object.entries(core.QUALITY)) {
