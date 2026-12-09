@@ -453,6 +453,13 @@
   // ---------- data channel protocol ----------
   var MAX_CHAT_LEN = 2000;
   var MAX_CHAT_ID_LEN = 128;
+  // Retention bounds for what a session keeps: parseMessage caps each
+  // single message, but the kept log (data + DOM nodes) and the dedup id
+  // set also need aggregate bounds, or one chatty peer grows them for the
+  // whole session lifetime. The log bound is a scrollback limit; the id
+  // bound only forgets the oldest dedup entries.
+  var MAX_CHAT_LOG_ENTRIES = 200;
+  var MAX_CHAT_SEEN_IDS = 1000;
   function msgChat(id, from, text, ts) {
     return { type: 'chat', id: String(id), from: String(from || ''), text: String(text || ''), ts: ts || 0 };
   }
@@ -519,6 +526,8 @@
     parseMessage: parseMessage,
     MAX_CHAT_LEN: MAX_CHAT_LEN,
     MAX_CHAT_ID_LEN: MAX_CHAT_ID_LEN,
+    MAX_CHAT_LOG_ENTRIES: MAX_CHAT_LOG_ENTRIES,
+    MAX_CHAT_SEEN_IDS: MAX_CHAT_SEEN_IDS,
     MAX_SDP_LEN: MAX_SDP_LEN,
     MAX_ICE_CANDIDATES: MAX_ICE_CANDIDATES,
     MAX_CANDIDATE_LEN: MAX_CANDIDATE_LEN,
@@ -779,14 +788,20 @@
     session.pc.onicecandidate = function (e) {
       if (e.candidate && e.candidate.candidate) {
         var key = e.candidate.candidate;
-        if (!session.candSet.has(key)) {
-          session.candSet.add(key);
-          session.candidates.push({
-            candidate: key,
-            sdpMid: e.candidate.sdpMid,
-            sdpMLineIndex: e.candidate.sdpMLineIndex
-          });
-        }
+        // The receiving side rejects codes whose ICE list exceeds
+        // MAX_ICE_CANDIDATES or MAX_CANDIDATE_LEN (validateSignalPayload),
+        // so gathering must stop at the same limits: without this, a host
+        // with many interfaces could generate a code that Nagare itself
+        // refuses as payload-invalid on the peer's screen.
+        if (key.length > core.MAX_CANDIDATE_LEN) return;
+        if (session.candSet.has(key)) return;
+        if (session.candidates.length >= core.MAX_ICE_CANDIDATES) return;
+        session.candSet.add(key);
+        session.candidates.push({
+          candidate: key,
+          sdpMid: e.candidate.sdpMid,
+          sdpMLineIndex: e.candidate.sdpMLineIndex
+        });
       }
     };
   }
@@ -794,7 +809,11 @@
     var chain = Promise.resolve();
     (ice || []).forEach(function (c) {
       chain = chain.then(function () {
-        return session.pc.addIceCandidate(new RTCIceCandidate(c)).catch(function () { /* duplicate or unusable */ });
+        // Construction is guarded per candidate too: one unusable entry
+        // must not reject the chain and drop every candidate after it.
+        var cand;
+        try { cand = new RTCIceCandidate(c); } catch (e) { return; }
+        return session.pc.addIceCandidate(cand).catch(function () { /* duplicate or unusable */ });
       });
     });
     return chain;
@@ -865,12 +884,23 @@
     });
     return n;
   }
+  // Dedup ids are kept in insertion order; once the set passes
+  // MAX_CHAT_SEEN_IDS the oldest ids are forgotten. The tree has no
+  // loops, so forgetting an old id can at worst re-display a message
+  // that was somehow delivered twice — it cannot resurrect a flood.
+  function rememberChatId(id) {
+    seenChat.add(id);
+    if (seenChat.size > core.MAX_CHAT_SEEN_IDS) {
+      var it = seenChat.values();
+      while (seenChat.size > core.MAX_CHAT_SEEN_IDS) seenChat.delete(it.next().value);
+    }
+  }
   function handleMessage(session, data) {
     var m = core.parseMessage(data);
     if (!m) return;
     if (m.type === 'chat') {
       if (seenChat.has(m.id)) return;
-      seenChat.add(m.id);
+      rememberChatId(m.id);
       appendChat(m, false);
       broadcastDc(m, session);
     } else if (m.type === 'hello') {
@@ -1217,6 +1247,13 @@
     var log = $('chatLog');
     log.appendChild(div);
     log.scrollTop = log.scrollHeight;
+    // chatLogData and the log's DOM children are appended in lockstep
+    // here and nowhere else, so dropping the same count from both keeps
+    // them in sync (getSnapshot reads chatLogData).
+    while (chatLogData.length > core.MAX_CHAT_LOG_ENTRIES) {
+      chatLogData.shift();
+      if (log.firstChild) log.removeChild(log.firstChild);
+    }
   }
   function doSendChat(text) {
     text = (text || '').trim();
@@ -1224,7 +1261,7 @@
     var msg = core.msgChat(
       'm' + Date.now().toString(36) + '-' + (++chatSeq) + '-' + Math.random().toString(36).slice(2, 8),
       myName(), text, Date.now());
-    seenChat.add(msg.id);
+    rememberChatId(msg.id);
     appendChat(msg, true);
     var sent = broadcastDc(msg, null);
     if (sent === 0) logEvent(t('chatNoPeers'), 'err');

@@ -727,6 +727,132 @@ test('UI saveSettings defaults non-string fields and leaves conforming values un
   assert.equal(saved.maxDepth, 4);
 });
 
+// ---------- signal produce / apply bounds ----------
+// decodeSignal enforces MAX_ICE_CANDIDATES and MAX_CANDIDATE_LEN on the
+// codes it accepts. The producing side (collectCandidates) and the
+// applying side (applyRemoteIce) live in the UI script; these tests run
+// the exact shipped functions so a self-generated code always satisfies
+// the same contract, and one unusable candidate cannot drop the rest.
+function uiFunction(name) {
+  const uiStart = html.indexOf('<script>', html.indexOf(endMark));
+  const uiEnd = html.indexOf('</script>', uiStart);
+  assert.ok(uiStart >= 0 && uiEnd > uiStart, 'UI script block must exist');
+  const ui = html.slice(uiStart, uiEnd);
+  const m = ui.match(new RegExp('function ' + name + '\\([\\s\\S]*?\\n  \\}\\n'));
+  assert.ok(m, 'UI script must define ' + name);
+  return m[0];
+}
+
+test('UI collectCandidates stops at the limits decodeSignal enforces', () => {
+  const ctx = { core };
+  vm.createContext(ctx);
+  vm.runInContext(uiFunction('collectCandidates'), ctx);
+  const session = { pc: {}, candidates: [], candSet: new Set() };
+  ctx.collectCandidates(session);
+  const fire = c => session.pc.onicecandidate({ candidate: c });
+  for (let i = 0; i < core.MAX_ICE_CANDIDATES + 6; i++) {
+    fire({ candidate: 'candidate:' + i + ' 1 udp 2113937151 10.0.0.' + (i % 250) + ' ' + (40000 + i) + ' typ host generation 0', sdpMid: '0', sdpMLineIndex: 0 });
+  }
+  // A duplicate of a collected candidate and an over-long candidate are
+  // never collected either.
+  fire({ candidate: session.candidates[0].candidate, sdpMid: '0', sdpMLineIndex: 0 });
+  fire({ candidate: 'candidate:' + 'x'.repeat(core.MAX_CANDIDATE_LEN + 1), sdpMid: '0', sdpMLineIndex: 0 });
+  assert.equal(session.candidates.length, core.MAX_ICE_CANDIDATES);
+  assert.ok(session.candidates.every(c => c.candidate.length <= core.MAX_CANDIDATE_LEN));
+  // A payload built from what was gathered passes the product's own
+  // validation: the failure this guards against was a self-generated
+  // code rejected as payload-invalid on the peer's screen.
+  const v = core.validateSignalPayload({
+    v: 1, kind: 'offer', sdp: sampleSdp(1), ice: session.candidates,
+    meta: { role: 'origin', depth: 1, name: 'x' }
+  });
+  assert.ok(v.ok);
+});
+
+test('UI applyRemoteIce skips unusable candidates instead of dropping the rest', async () => {
+  const applied = [];
+  const ctx = {
+    RTCIceCandidate: function (c) {
+      if (c.candidate.indexOf('ctor-bad') >= 0) throw new TypeError('cannot construct');
+      this.candidate = c.candidate;
+    }
+  };
+  vm.createContext(ctx);
+  vm.runInContext(uiFunction('applyRemoteIce'), ctx);
+  const session = {
+    pc: {
+      addIceCandidate(c) {
+        if (c.candidate.indexOf('add-bad') >= 0) return Promise.reject(new Error('unusable'));
+        applied.push(c.candidate);
+        return Promise.resolve();
+      }
+    }
+  };
+  await ctx.applyRemoteIce(session, [
+    { candidate: 'candidate:ok-1' },
+    { candidate: 'candidate:ctor-bad' },
+    { candidate: 'candidate:add-bad' },
+    { candidate: 'candidate:ok-2' }
+  ]);
+  assert.deepEqual(applied, ['candidate:ok-1', 'candidate:ok-2']);
+});
+
+// ---------- chat retention bounds ----------
+// parseMessage caps each chat message, but the kept log (data + DOM) and
+// the dedup id set are session-lifetime state fed by peers: without
+// aggregate bounds, one chatty peer grows page memory and the DOM for
+// as long as the stream runs (and every relay re-broadcasts the flood).
+test('chat retention limit constants are exposed and sane', () => {
+  assert.ok(Number.isInteger(core.MAX_CHAT_LOG_ENTRIES) && core.MAX_CHAT_LOG_ENTRIES > 0);
+  assert.ok(Number.isInteger(core.MAX_CHAT_SEEN_IDS) && core.MAX_CHAT_SEEN_IDS >= core.MAX_CHAT_LOG_ENTRIES);
+});
+
+function chatHarness() {
+  function makeEl() {
+    return {
+      children: [], className: '', textContent: '', scrollTop: 0, scrollHeight: 1,
+      appendChild(c) { this.children.push(c); return c; },
+      removeChild(c) { const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); return c; },
+      get firstChild() { return this.children[0] || null; }
+    };
+  }
+  const logEl = makeEl();
+  const ctx = {
+    core,
+    chatLogData: [],
+    seenChat: new Set(),
+    document: { createElement: () => makeEl(), createTextNode: t => ({ text: t }) },
+    $: id => (id === 'chatLog' ? logEl : makeEl())
+  };
+  vm.createContext(ctx);
+  return { ctx, logEl };
+}
+
+test('UI appendChat keeps only the newest MAX_CHAT_LOG_ENTRIES in data and DOM', () => {
+  const { ctx, logEl } = chatHarness();
+  vm.runInContext(uiFunction('appendChat'), ctx);
+  const total = core.MAX_CHAT_LOG_ENTRIES + 25;
+  for (let i = 0; i < total; i++) ctx.appendChat({ from: 'peer', text: 'msg-' + i, ts: i }, false);
+  assert.equal(ctx.chatLogData.length, core.MAX_CHAT_LOG_ENTRIES);
+  assert.equal(logEl.children.length, core.MAX_CHAT_LOG_ENTRIES);
+  assert.equal(ctx.chatLogData[0].text, 'msg-25');
+  assert.equal(ctx.chatLogData[ctx.chatLogData.length - 1].text, 'msg-' + (total - 1));
+});
+
+test('UI rememberChatId forgets the oldest ids past MAX_CHAT_SEEN_IDS', () => {
+  const { ctx } = chatHarness();
+  vm.runInContext(uiFunction('rememberChatId'), ctx);
+  const total = core.MAX_CHAT_SEEN_IDS + 10;
+  for (let i = 0; i < total; i++) ctx.rememberChatId('id-' + i);
+  assert.equal(ctx.seenChat.size, core.MAX_CHAT_SEEN_IDS);
+  assert.ok(!ctx.seenChat.has('id-9'));
+  assert.ok(ctx.seenChat.has('id-10'));
+  assert.ok(ctx.seenChat.has('id-' + (total - 1)));
+  // Re-remembering a known id does not grow the set.
+  ctx.rememberChatId('id-' + (total - 1));
+  assert.equal(ctx.seenChat.size, core.MAX_CHAT_SEEN_IDS);
+});
+
 // ---------- quality presets ----------
 test('quality presets are internally consistent', () => {
   for (const [name, q] of Object.entries(core.QUALITY)) {
