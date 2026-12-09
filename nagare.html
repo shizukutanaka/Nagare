@@ -410,7 +410,11 @@
     var hasSaved = !!saved && typeof saved === 'object' && !Array.isArray(saved);
     for (var i = 0; i < SETTINGS_STRING_KEYS.length; i++) {
       var key = SETTINGS_STRING_KEYS[i];
-      clean[key] = hasSaved && typeof saved[key] === 'string' ? saved[key] : defaults[key];
+      if (hasSaved && typeof saved[key] === 'string') {
+        clean[key] = key === 'name' ? saved[key].slice(0, MAX_PEER_NAME_LEN) : saved[key];
+      } else {
+        clean[key] = defaults[key];
+      }
     }
     clean.maxChildren = clampIntSetting(hasSaved ? saved.maxChildren : undefined, defaults.maxChildren, 1, 6);
     clean.maxDepth = clampIntSetting(hasSaved ? saved.maxDepth : undefined, defaults.maxDepth, 1, 8);

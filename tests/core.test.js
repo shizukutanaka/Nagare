@@ -441,6 +441,34 @@ test('sanitizeSettings does not mutate the defaults object', () => {
   assert.deepEqual(defaults, before);
 });
 
+test('sanitizeSettings truncates saved names to the peer name limit', () => {
+  const defaults = settingsDefaults();
+  const longName = 'n'.repeat(core.MAX_PEER_NAME_LEN + 1);
+  const result = core.sanitizeSettings({ name: longName }, defaults);
+  assert.equal(result.name.length, core.MAX_PEER_NAME_LEN);
+  assert.equal(result.name, longName.slice(0, core.MAX_PEER_NAME_LEN));
+});
+
+test('sanitizeSettings leaves conforming names unchanged and defaults non-string names', () => {
+  const defaults = settingsDefaults();
+  const exactLimitName = 'あ'.repeat(core.MAX_PEER_NAME_LEN);
+  const exactResult = core.sanitizeSettings({ name: exactLimitName }, defaults);
+  assert.equal(exactResult.name, exactLimitName);
+  const shortResult = core.sanitizeSettings({ name: 'Alice' }, defaults);
+  assert.equal(shortResult.name, 'Alice');
+  for (const badName of [42, null, {}, [], true]) {
+    const result = core.sanitizeSettings({ name: badName }, defaults);
+    assert.equal(result.name, defaults.name);
+  }
+});
+
+test('a sanitized long name produces a hello message parseMessage accepts', () => {
+  const longName = 'n'.repeat(100000);
+  const result = core.sanitizeSettings({ name: longName }, settingsDefaults());
+  const hello = core.msgHello(result.name, 0);
+  assert.deepEqual(core.parseMessage(JSON.stringify(hello)), hello);
+});
+
 // ---------- data channel protocol ----------
 test('protocol messages round-trip through parseMessage', () => {
   const chat = core.msgChat('m1', 'Alice', 'こんにちは', 1730000000000);
