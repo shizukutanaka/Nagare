@@ -208,6 +208,9 @@
   var MAX_ICE_CANDIDATES = 64;
   var MAX_CANDIDATE_LEN = 1024;
   var MAX_PEER_NAME_LEN = 200;
+  var MAX_ICE_SERVER_URL_LEN = 1024;
+  var MAX_ICE_SERVER_COUNT = 64;
+  var MAX_TURN_CREDENTIAL_LEN = 1024;
   var MAX_SIGNAL_DEPTH = 8;
   var MAX_SIGNAL_RAW_LEN = 262144;
 
@@ -405,13 +408,30 @@
     if (!Number.isInteger(value)) return fallback;
     return Math.min(max, Math.max(min, value));
   }
+  // STUN/TURN values are only consumed locally (RTCPeerConnection config and
+  // localStorage), never sent to peers, but they still pass through here from
+  // storage and the settings API, so they are bounded like every other
+  // MAX_* value: an unbounded stun list would rebuild a huge iceServers
+  // array on every connection attempt and can push the saved settings JSON
+  // past the storage quota. Truncation matches the name handling above:
+  // sanitizeSettings never rejects, it returns a safe shape.
+  function sanitizeSettingString(key, value) {
+    if (key === 'name') return value.slice(0, MAX_PEER_NAME_LEN);
+    if (key === 'stun') {
+      var lines = value.split('\n');
+      if (lines.length > MAX_ICE_SERVER_COUNT) lines = lines.slice(0, MAX_ICE_SERVER_COUNT);
+      return lines.map(function (line) { return line.slice(0, MAX_ICE_SERVER_URL_LEN); }).join('\n');
+    }
+    if (key === 'turnUrl') return value.slice(0, MAX_ICE_SERVER_URL_LEN);
+    return value.slice(0, MAX_TURN_CREDENTIAL_LEN);
+  }
   function sanitizeSettings(saved, defaults) {
     var clean = {};
     var hasSaved = !!saved && typeof saved === 'object' && !Array.isArray(saved);
     for (var i = 0; i < SETTINGS_STRING_KEYS.length; i++) {
       var key = SETTINGS_STRING_KEYS[i];
       if (hasSaved && typeof saved[key] === 'string') {
-        clean[key] = key === 'name' ? saved[key].slice(0, MAX_PEER_NAME_LEN) : saved[key];
+        clean[key] = sanitizeSettingString(key, saved[key]);
       } else {
         clean[key] = defaults[key];
       }
@@ -503,6 +523,9 @@
     MAX_ICE_CANDIDATES: MAX_ICE_CANDIDATES,
     MAX_CANDIDATE_LEN: MAX_CANDIDATE_LEN,
     MAX_PEER_NAME_LEN: MAX_PEER_NAME_LEN,
+    MAX_ICE_SERVER_URL_LEN: MAX_ICE_SERVER_URL_LEN,
+    MAX_ICE_SERVER_COUNT: MAX_ICE_SERVER_COUNT,
+    MAX_TURN_CREDENTIAL_LEN: MAX_TURN_CREDENTIAL_LEN,
     MAX_SIGNAL_DEPTH: MAX_SIGNAL_DEPTH,
     MAX_SIGNAL_RAW_LEN: MAX_SIGNAL_RAW_LEN,
     MAX_TREE_VIEWERS: MAX_TREE_VIEWERS
