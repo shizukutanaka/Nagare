@@ -656,15 +656,24 @@
 
   // ---------------- settings ----------------
   var DEF_STUN = 'stun:stun.l.google.com:19302\nstun:stun1.l.google.com:19302';
-  var settings = {
+  var SETTINGS_DEFAULTS = {
     name: '', stun: DEF_STUN, turnUrl: '', turnUser: '', turnPass: '',
     maxChildren: core.TREE_DEFAULTS.maxChildren, maxDepth: core.TREE_DEFAULTS.maxDepth
   };
+  var settings = core.sanitizeSettings(null, SETTINGS_DEFAULTS);
   try {
     var parsed = JSON.parse(storageGet('nagare.settings') || 'null');
-    settings = core.sanitizeSettings(parsed, settings);
+    settings = core.sanitizeSettings(parsed, SETTINGS_DEFAULTS);
   } catch (e) { /* ignore */ }
-  function saveSettings() { try { storageSet('nagare.settings', JSON.stringify(settings)); } catch (e) { /* ignore */ } }
+  // Every settings mutation funnels through saveSettings (the UI input
+  // handler, api.setName and api.setSettings all call it), so sanitize
+  // here once: the input handler assigns raw field values directly, and
+  // without this they would persist — and drive iceConfig — unbounded
+  // until the load-time sanitize on the next reload. Sanitizing only
+  // replaces the in-memory object; the DOM fields keep the text being
+  // edited, and sanitizeSettings never trims, so in-progress input is
+  // not disturbed.
+  function saveSettings() { settings = core.sanitizeSettings(settings, SETTINGS_DEFAULTS); try { storageSet('nagare.settings', JSON.stringify(settings)); } catch (e) { /* ignore */ } }
   function bindSettings() {
     $('setName').value = settings.name;
     $('setStun').value = settings.stun;
@@ -1349,7 +1358,7 @@
     core: core,
     api: {
       setLang: function (l) { lang = l; storageSet('nagare.lang', lang); applyI18n(); },
-      setName: function (n) { $('setName').value = n; settings.name = n; saveSettings(); },
+      setName: function (n) { settings.name = n; saveSettings(); $('setName').value = settings.name; },
       setSettings: function (obj) {
         obj = obj || {};
         var candidate = {};
