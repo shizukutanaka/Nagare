@@ -462,6 +462,54 @@ test('sanitizeSettings leaves conforming names unchanged and defaults non-string
   }
 });
 
+test('sanitizeSettings truncates TURN fields to their limits', () => {
+  const defaults = settingsDefaults();
+  assert.equal(core.MAX_ICE_SERVER_URL_LEN, 1024);
+  assert.equal(core.MAX_TURN_CREDENTIAL_LEN, 1024);
+  const result = core.sanitizeSettings({
+    turnUrl: 'turn:' + 'a'.repeat(core.MAX_ICE_SERVER_URL_LEN),
+    turnUser: 'u'.repeat(core.MAX_TURN_CREDENTIAL_LEN + 1),
+    turnPass: 'p'.repeat(core.MAX_TURN_CREDENTIAL_LEN + 500)
+  }, defaults);
+  assert.equal(result.turnUrl.length, core.MAX_ICE_SERVER_URL_LEN);
+  assert.equal(result.turnUser.length, core.MAX_TURN_CREDENTIAL_LEN);
+  assert.equal(result.turnPass.length, core.MAX_TURN_CREDENTIAL_LEN);
+});
+
+test('sanitizeSettings caps the STUN list by line count and line length', () => {
+  const defaults = settingsDefaults();
+  assert.equal(core.MAX_ICE_SERVER_COUNT, 64);
+  const manyLines = Array.from({ length: core.MAX_ICE_SERVER_COUNT + 36 }, (_, i) => 'stun:host' + i + '.example.com').join('\n');
+  const capped = core.sanitizeSettings({ stun: manyLines }, defaults);
+  assert.equal(capped.stun.split('\n').length, core.MAX_ICE_SERVER_COUNT);
+  assert.equal(capped.stun.split('\n')[0], 'stun:host0.example.com');
+
+  const longLine = 'stun:' + 'a'.repeat(core.MAX_ICE_SERVER_URL_LEN) + '.example.com';
+  const truncated = core.sanitizeSettings({ stun: longLine }, defaults);
+  assert.equal(truncated.stun.length, core.MAX_ICE_SERVER_URL_LEN);
+  assert.equal(truncated.stun, longLine.slice(0, core.MAX_ICE_SERVER_URL_LEN));
+});
+
+test('sanitizeSettings leaves conforming STUN and TURN values unchanged', () => {
+  const defaults = settingsDefaults();
+  const saved = {
+    stun: 'stun:a.example.com:19302\nstun:b.example.com:19302\nturn:c.example.com:3478',
+    turnUrl: 'turn:turn.example.com:3478?transport=tcp',
+    turnUser: 'user@example',
+    turnPass: 's3cret'
+  };
+  const result = core.sanitizeSettings(saved, defaults);
+  assert.equal(result.stun, saved.stun);
+  assert.equal(result.turnUrl, saved.turnUrl);
+  assert.equal(result.turnUser, saved.turnUser);
+  assert.equal(result.turnPass, saved.turnPass);
+
+  const exactLines = Array.from({ length: core.MAX_ICE_SERVER_COUNT }, (_, i) => 'stun:h' + i).join('\n');
+  assert.equal(core.sanitizeSettings({ stun: exactLines }, defaults).stun, exactLines);
+  const exactUrl = 'x'.repeat(core.MAX_ICE_SERVER_URL_LEN);
+  assert.equal(core.sanitizeSettings({ turnUrl: exactUrl }, defaults).turnUrl, exactUrl);
+});
+
 test('a sanitized long name produces a hello message parseMessage accepts', () => {
   const longName = 'n'.repeat(100000);
   const result = core.sanitizeSettings({ name: longName }, settingsDefaults());
