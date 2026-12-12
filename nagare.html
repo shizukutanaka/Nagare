@@ -460,6 +460,9 @@
   // bound only forgets the oldest dedup entries.
   var MAX_CHAT_LOG_ENTRIES = 200;
   var MAX_CHAT_SEEN_IDS = 1000;
+  // The event log keeps no backing data array (nothing reads it back),
+  // so its bound applies to the DOM children alone, trimmed in logEvent.
+  var MAX_EVENT_LOG_ENTRIES = 200;
   function msgChat(id, from, text, ts) {
     return { type: 'chat', id: String(id), from: String(from || ''), text: String(text || ''), ts: ts || 0 };
   }
@@ -528,6 +531,7 @@
     MAX_CHAT_ID_LEN: MAX_CHAT_ID_LEN,
     MAX_CHAT_LOG_ENTRIES: MAX_CHAT_LOG_ENTRIES,
     MAX_CHAT_SEEN_IDS: MAX_CHAT_SEEN_IDS,
+    MAX_EVENT_LOG_ENTRIES: MAX_EVENT_LOG_ENTRIES,
     MAX_SDP_LEN: MAX_SDP_LEN,
     MAX_ICE_CANDIDATES: MAX_ICE_CANDIDATES,
     MAX_CANDIDATE_LEN: MAX_CANDIDATE_LEN,
@@ -726,6 +730,9 @@
     div.textContent = '[' + time + '] ' + text;
     var log = $('eventLog');
     log.appendChild(div);
+    while (log.children.length > core.MAX_EVENT_LOG_ENTRIES) {
+      if (log.firstChild) log.removeChild(log.firstChild); else break;
+    }
     log.scrollTop = log.scrollHeight;
   }
   var lastError = '';
