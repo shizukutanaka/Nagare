@@ -853,6 +853,38 @@ test('UI rememberChatId forgets the oldest ids past MAX_CHAT_SEEN_IDS', () => {
   assert.equal(ctx.seenChat.size, core.MAX_CHAT_SEEN_IDS);
 });
 
+// ---------- event log retention bound ----------
+// logEvent appends one div per event with no backing data array, so the
+// DOM children are the only retention; without a bound they grow for the
+// whole session lifetime like the chat log did before it was capped.
+test('event log retention limit constant is exposed and sane', () => {
+  assert.ok(Number.isInteger(core.MAX_EVENT_LOG_ENTRIES) && core.MAX_EVENT_LOG_ENTRIES > 0);
+});
+
+test('UI logEvent keeps only the newest MAX_EVENT_LOG_ENTRIES in the DOM', () => {
+  function makeEl() {
+    return {
+      children: [], className: '', textContent: '', scrollTop: 0, scrollHeight: 1,
+      appendChild(c) { this.children.push(c); return c; },
+      removeChild(c) { const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); return c; },
+      get firstChild() { return this.children[0] || null; }
+    };
+  }
+  const logEl = makeEl();
+  const ctx = {
+    core,
+    document: { createElement: () => makeEl() },
+    $: id => (id === 'eventLog' ? logEl : makeEl())
+  };
+  vm.createContext(ctx);
+  vm.runInContext(uiFunction('logEvent'), ctx);
+  const total = core.MAX_EVENT_LOG_ENTRIES + 25;
+  for (let i = 0; i < total; i++) ctx.logEvent('evt-' + i);
+  assert.equal(logEl.children.length, core.MAX_EVENT_LOG_ENTRIES);
+  assert.ok(logEl.children[0].textContent.indexOf('evt-25') >= 0);
+  assert.ok(logEl.children[logEl.children.length - 1].textContent.indexOf('evt-' + (total - 1)) >= 0);
+});
+
 // ---------- quality presets ----------
 test('quality presets are internally consistent', () => {
   for (const [name, q] of Object.entries(core.QUALITY)) {
