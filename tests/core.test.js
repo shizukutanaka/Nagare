@@ -429,6 +429,19 @@ test('sanitizeSettings preserves a valid saved settings round-trip', () => {
   assert.deepEqual(result, saved);
 });
 
+test('sanitizeSettings uses an allowlist and drops unknown keys', () => {
+  const defaults = settingsDefaults();
+  const result = core.sanitizeSettings({
+    name: 'Alice',
+    unexpectedKey: 'must-not-survive',
+    nestedUnexpected: { enabled: true }
+  }, defaults);
+  assert.deepEqual(Object.keys(result).sort(), Object.keys(defaults).sort());
+  assert.equal(result.name, 'Alice');
+  assert.equal(Object.prototype.hasOwnProperty.call(result, 'unexpectedKey'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(result, 'nestedUnexpected'), false);
+});
+
 test('sanitizeSettings does not mutate the defaults object', () => {
   const defaults = settingsDefaults();
   const before = Object.assign({}, defaults);
@@ -662,18 +675,31 @@ function saveSettingsHarness() {
   const ui = html.slice(uiStart, uiEnd);
   const defStunDecl = ui.match(/var DEF_STUN = [^\n]*\n/);
   const defaultsDecl = ui.match(/var SETTINGS_DEFAULTS = \{[^}]*\};/);
+  const getFn = ui.match(/function storageGet\(key\) \{[^\n]*\}/);
+  const loadBlock = ui.match(/try \{\n    var parsed = JSON\.parse\(storageGet\('nagare\.settings'\) \|\| 'null'\);\n    settings = core\.sanitizeSettings\(parsed, SETTINGS_DEFAULTS\);\n  \} catch \(e\) \{ \/\* ignore \*\/ \}/);
   const saveFn = ui.match(/function saveSettings\(\) \{[^\n]*\}/);
   assert.ok(defStunDecl && defaultsDecl, 'UI script must define SETTINGS_DEFAULTS');
+  assert.ok(getFn && loadBlock, 'UI script must define the settings load path');
   assert.ok(saveFn, 'UI script must define saveSettings');
   const writes = [];
+  const backing = new Map();
   const ctx = {
     core,
-    storageSet(key, value) { writes.push([key, value]); },
+    localStorage: {
+      getItem(key) { return backing.has(key) ? backing.get(key) : null; },
+      setItem(key, value) { backing.set(key, String(value)); }
+    },
+    storageSet(key, value) { writes.push([key, value]); backing.set(key, String(value)); },
     settings: null
   };
   vm.createContext(ctx);
-  vm.runInContext(defStunDecl[0] + defaultsDecl[0] + '\n' + saveFn[0], ctx);
-  return { ctx, writes };
+  vm.runInContext(defStunDecl[0] + defaultsDecl[0] + '\n' + getFn[0] + '\n' + saveFn[0], ctx);
+  return {
+    ctx,
+    writes,
+    backing,
+    loadSettings() { vm.runInContext(loadBlock[0], ctx); }
+  };
 }
 
 test('UI saveSettings bounds raw values assigned through the UI paths before persisting', () => {
@@ -725,6 +751,46 @@ test('UI saveSettings defaults non-string fields and leaves conforming values un
   assert.equal(saved.turnPass, 'secret');
   assert.equal(saved.maxChildren, 3);
   assert.equal(saved.maxDepth, 4);
+});
+
+test('UI settings load-save-reload round-trip drops unknown keys and preserves known keys', () => {
+  const { ctx, writes, backing, loadSettings } = saveSettingsHarness();
+  backing.set('nagare.settings', JSON.stringify({
+    name: 'Alice',
+    stun: 'stun:stun.example.com:3478',
+    turnUrl: 'turn:turn.example.com:3478',
+    turnUser: 'user',
+    turnPass: 'pass',
+    maxChildren: 4,
+    maxDepth: 5,
+    unexpectedKey: 'must-not-survive',
+    nestedUnexpected: { enabled: true }
+  }));
+  const allowedKeys = Object.keys(settingsDefaults()).sort();
+  const expected = {
+    name: 'Alice',
+    stun: 'stun:stun.example.com:3478',
+    turnUrl: 'turn:turn.example.com:3478',
+    turnUser: 'user',
+    turnPass: 'pass',
+    maxChildren: 4,
+    maxDepth: 5
+  };
+
+  loadSettings();
+  assert.deepEqual(Object.keys(ctx.settings).sort(), allowedKeys);
+  assert.deepEqual(ctx.settings, expected);
+
+  vm.runInContext('saveSettings()', ctx);
+  assert.equal(writes.length, 1);
+  const persisted = JSON.parse(writes[0][1]);
+  assert.deepEqual(Object.keys(persisted).sort(), allowedKeys);
+  assert.deepEqual(persisted, expected);
+
+  ctx.settings = null;
+  loadSettings();
+  assert.deepEqual(Object.keys(ctx.settings).sort(), allowedKeys);
+  assert.deepEqual(ctx.settings, expected);
 });
 
 // ---------- signal produce / apply bounds ----------
