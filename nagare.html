@@ -975,7 +975,11 @@
     session.fsm.transition('closed');
     if (session.dir === 'down') downstream.delete(session.id);
     if (session.dir === 'up' && upstream === session) upstream = null;
-    if (session.panel && session.panel.pending === session) session.panel.pending = null;
+    if (session.panel) {
+      var panelIndex = session.panel.sessions.indexOf(session);
+      if (panelIndex >= 0) session.panel.sessions.splice(panelIndex, 1);
+      if (session.panel.pending === session) session.panel.pending = null;
+    }
     refreshAll();
   }
   function sendByeAll(reason) {

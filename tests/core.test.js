@@ -961,3 +961,75 @@ test('quality presets are internally consistent', () => {
   }
   assert.ok(core.QUALITY['720p'].videoKbps < core.QUALITY['1080p'].videoKbps);
 });
+
+function closeSessionHarness() {
+  const ctx = {
+    downstream: new Map(),
+    upstream: null,
+    refreshCount: 0,
+    clearTimeout,
+    refreshAll() {}
+  };
+  vm.createContext(ctx);
+  vm.runInContext(uiFunction('closeSession'), ctx);
+  return ctx;
+}
+
+function closeTestSession(id, dir, panel) {
+  return {
+    id, dir, panel, dc: null, pc: null, connectTimer: null, graceTimer: null,
+    fsm: {
+      state: 'connected',
+      reason: null,
+      transition(state, reason) {
+        this.state = state;
+        if (reason !== undefined) this.reason = reason;
+        return true;
+      }
+    }
+  };
+}
+
+test('UI closeSession removes only the closed downstream session from panel sessions', () => {
+  const ctx = closeSessionHarness();
+  const panel = { sessions: [], pending: null };
+  const keep = closeTestSession(1, 'down', panel);
+  const closing = closeTestSession(2, 'down', panel);
+  keep.fsm.state = 'failed';
+  keep.fsm.reason = 'peer-lost';
+  panel.sessions.push(keep, closing);
+  panel.pending = closing;
+
+  ctx.closeSession(closing);
+
+  assert.equal(closing.fsm.state, 'closed');
+  assert.equal(panel.sessions.length, 1);
+  assert.equal(panel.sessions[0], keep);
+  assert.equal(panel.pending, null);
+});
+
+test('UI closeSession keeps panel sessions bounded across repeated create-close cycles', () => {
+  const ctx = closeSessionHarness();
+  const panel = { sessions: [], pending: null };
+  const keep = closeTestSession(1, 'down', panel);
+  panel.sessions.push(keep);
+
+  for (let i = 0; i < 10; i++) {
+    const closing = closeTestSession(10 + i, 'down', panel);
+    panel.sessions.push(closing);
+    ctx.closeSession(closing);
+  }
+
+  assert.equal(panel.sessions.length, 1);
+  assert.equal(panel.sessions[0], keep);
+});
+
+test('UI closeSession accepts an upstream session without a panel', () => {
+  const ctx = closeSessionHarness();
+  const session = closeTestSession(1, 'up', null);
+  ctx.upstream = session;
+
+  assert.doesNotThrow(() => ctx.closeSession(session));
+  assert.equal(session.fsm.state, 'closed');
+  assert.equal(ctx.upstream, null);
+});
