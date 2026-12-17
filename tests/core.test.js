@@ -530,6 +530,58 @@ test('a sanitized long name produces a hello message parseMessage accepts', () =
   assert.deepEqual(core.parseMessage(JSON.stringify(hello)), hello);
 });
 
+test('sanitizeSettings removes an unpaired surrogate split by the name limit', () => {
+  const input = 'a'.repeat(core.MAX_PEER_NAME_LEN - 1) + '😀' + 'x'.repeat(10);
+  const result = core.sanitizeSettings({ name: input }, settingsDefaults());
+  assert.equal(result.name, 'a'.repeat(core.MAX_PEER_NAME_LEN - 1));
+  assert.equal(result.name.isWellFormed(), true);
+});
+
+test('sanitizeSettings removes unpaired surrogates split by STUN and TURN field limits', () => {
+  const cases = [
+    ['stun', core.MAX_ICE_SERVER_URL_LEN],
+    ['turnUrl', core.MAX_ICE_SERVER_URL_LEN],
+    ['turnUser', core.MAX_TURN_CREDENTIAL_LEN],
+    ['turnPass', core.MAX_TURN_CREDENTIAL_LEN]
+  ];
+  const input = {};
+  for (const [key, limit] of cases) {
+    input[key] = key[0].repeat(limit - 1) + '😀' + 'x'.repeat(10);
+  }
+  const result = core.sanitizeSettings(input, settingsDefaults());
+  for (const [key, limit] of cases) {
+    assert.equal(result[key], key[0].repeat(limit - 1), key);
+    assert.equal(result[key].isWellFormed(), true, key);
+  }
+});
+
+test('sanitizeSettings removes interior unpaired surrogates below the limits', () => {
+  const result = core.sanitizeSettings({
+    name: 'ab\uD800cd',
+    stun: 'stun:a\uDC00.example.com\nstun:😀.example.com',
+    turnUser: 'u\uD800ser'
+  }, settingsDefaults());
+  assert.equal(result.name, 'abcd');
+  assert.equal(result.stun, 'stun:a.example.com\nstun:😀.example.com');
+  assert.equal(result.turnUser, 'user');
+  for (const key of ['name', 'stun', 'turnUser']) {
+    assert.equal(result[key].isWellFormed(), true, key);
+  }
+});
+
+test('sanitizeSettings preserves valid surrogate pairs and exact-limit ordinary strings', () => {
+  const exactPairName = 'a'.repeat(core.MAX_PEER_NAME_LEN - 2) + '😀';
+  const exactOrdinaryName = 'n'.repeat(core.MAX_PEER_NAME_LEN);
+  const exactPairTurnUrl = 't'.repeat(core.MAX_ICE_SERVER_URL_LEN - 2) + '😀';
+  const result = core.sanitizeSettings({
+    name: exactPairName,
+    turnUrl: exactPairTurnUrl
+  }, settingsDefaults());
+  assert.equal(result.name, exactPairName);
+  assert.equal(result.turnUrl, exactPairTurnUrl);
+  assert.equal(core.sanitizeSettings({ name: exactOrdinaryName }, settingsDefaults()).name, exactOrdinaryName);
+});
+
 // ---------- data channel protocol ----------
 test('protocol messages round-trip through parseMessage', () => {
   const chat = core.msgChat('m1', 'Alice', 'こんにちは', 1730000000000);

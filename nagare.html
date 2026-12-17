@@ -415,15 +415,33 @@
   // array on every connection attempt and can push the saved settings JSON
   // past the storage quota. Truncation matches the name handling above:
   // sanitizeSettings never rejects, it returns a safe shape.
+  function dropUnpairedSurrogates(value) {
+    var result = '';
+    for (var i = 0; i < value.length; i++) {
+      var code = value.charCodeAt(i);
+      if (code >= 0xD800 && code <= 0xDBFF) {
+        if (i + 1 < value.length) {
+          var next = value.charCodeAt(i + 1);
+          if (next >= 0xDC00 && next <= 0xDFFF) {
+            result += value[i] + value[i + 1];
+            i++;
+          }
+        }
+      } else if (code < 0xDC00 || code > 0xDFFF) {
+        result += value[i];
+      }
+    }
+    return result;
+  }
   function sanitizeSettingString(key, value) {
-    if (key === 'name') return value.slice(0, MAX_PEER_NAME_LEN);
+    if (key === 'name') return dropUnpairedSurrogates(value.slice(0, MAX_PEER_NAME_LEN));
     if (key === 'stun') {
       var lines = value.split('\n');
       if (lines.length > MAX_ICE_SERVER_COUNT) lines = lines.slice(0, MAX_ICE_SERVER_COUNT);
-      return lines.map(function (line) { return line.slice(0, MAX_ICE_SERVER_URL_LEN); }).join('\n');
+      return lines.map(function (line) { return dropUnpairedSurrogates(line.slice(0, MAX_ICE_SERVER_URL_LEN)); }).join('\n');
     }
-    if (key === 'turnUrl') return value.slice(0, MAX_ICE_SERVER_URL_LEN);
-    return value.slice(0, MAX_TURN_CREDENTIAL_LEN);
+    if (key === 'turnUrl') return dropUnpairedSurrogates(value.slice(0, MAX_ICE_SERVER_URL_LEN));
+    return dropUnpairedSurrogates(value.slice(0, MAX_TURN_CREDENTIAL_LEN));
   }
   function sanitizeSettings(saved, defaults) {
     var clean = {};
