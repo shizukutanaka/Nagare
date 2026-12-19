@@ -647,6 +647,36 @@ test('parseMessage accepts exact data channel field limits', () => {
   assert.equal(core.MAX_CHAT_ID_LEN, 128);
 });
 
+test('parseMessage exposes an envelope limit that fits the largest escaped valid message', () => {
+  assert.equal(core.MAX_MESSAGE_LEN, 16384);
+  const worst = {
+    type: 'chat',
+    id: '\u0001'.repeat(core.MAX_CHAT_ID_LEN),
+    from: '\u0001'.repeat(core.MAX_PEER_NAME_LEN),
+    text: '\u0001'.repeat(core.MAX_CHAT_LEN),
+    ts: 1
+  };
+  const raw = JSON.stringify(worst);
+  assert.ok(raw.length <= core.MAX_MESSAGE_LEN, 'escaped valid limit message length=' + raw.length);
+  assert.deepEqual(core.parseMessage(raw), worst);
+});
+
+test('parseMessage strips unknown fields instead of forwarding them', () => {
+  const message = { type: 'chat', id: 'm', from: 'a', text: 'x', ts: 1, pad: 'A'.repeat(1000) };
+  const parsed = core.parseMessage(JSON.stringify(message));
+  assert.deepEqual(parsed, { type: 'chat', id: 'm', from: 'a', text: 'x', ts: 1 });
+  assert.equal(Object.prototype.hasOwnProperty.call(parsed, 'pad'), false);
+});
+
+test('parseMessage rejects an overlong serialized envelope even when visible fields are valid', () => {
+  const message = {
+    type: 'chat', id: 'm', from: 'a', text: 'x', ts: 1,
+    pad: 'A'.repeat(core.MAX_MESSAGE_LEN)
+  };
+  assert.ok(JSON.stringify(message).length > core.MAX_MESSAGE_LEN);
+  assert.equal(core.parseMessage(JSON.stringify(message)), null);
+});
+
 test('parseMessage rejects non-finite chat timestamps', () => {
   assert.equal(core.parseMessage('{"type":"chat","id":"m","from":"a","text":"x","ts":1e999}'), null);
   assert.equal(core.parseMessage('{"type":"chat","id":"m","from":"a","text":"x","ts":-1e999}'), null);

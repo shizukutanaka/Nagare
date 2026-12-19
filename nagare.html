@@ -471,6 +471,7 @@
   // ---------- data channel protocol ----------
   var MAX_CHAT_LEN = 2000;
   var MAX_CHAT_ID_LEN = 128;
+  var MAX_MESSAGE_LEN = 16384;
   // Retention bounds for what a session keeps: parseMessage caps each
   // single message, but the kept log (data + DOM nodes) and the dedup id
   // set also need aggregate bounds, or one chatty peer grows them for the
@@ -491,6 +492,7 @@
 
   function isNonNegInt(n) { return Number.isInteger(n) && n >= 0; }
   function parseMessage(data) {
+    if (typeof data !== 'string' || data.length > MAX_MESSAGE_LEN) return null;
     var m;
     try { m = JSON.parse(data); } catch (e) { return null; }
     if (!m || typeof m !== 'object' || typeof m.type !== 'string') return null;
@@ -500,20 +502,20 @@
         if (typeof m.from !== 'string' || m.from.length > MAX_PEER_NAME_LEN) return null;
         if (typeof m.text !== 'string' || m.text.length > MAX_CHAT_LEN) return null;
         if (!Number.isFinite(m.ts) || m.ts < 0) return null;
-        return m;
+        return { type: 'chat', id: m.id, from: m.from, text: m.text, ts: m.ts };
       case 'hello':
         if (typeof m.name !== 'string' || m.name.length > MAX_PEER_NAME_LEN) return null;
         if (!isNonNegInt(m.depth) || m.depth > MAX_SIGNAL_DEPTH) return null;
-        return m;
+        return { type: 'hello', name: m.name, depth: m.depth };
       case 'state':
         if (!isNonNegInt(m.subtree) || m.subtree > MAX_TREE_VIEWERS) return null;
-        return m;
+        return { type: 'state', subtree: m.subtree };
       case 'audience':
         if (!isNonNegInt(m.total) || m.total > MAX_TREE_VIEWERS) return null;
-        return m;
+        return { type: 'audience', total: m.total };
       case 'bye':
         if (m.reason !== undefined && (typeof m.reason !== 'string' || m.reason.length > MAX_PEER_NAME_LEN)) return null;
-        return m;
+        return m.reason === undefined ? { type: 'bye' } : { type: 'bye', reason: m.reason };
       default:
         return null;
     }
@@ -547,6 +549,7 @@
     parseMessage: parseMessage,
     MAX_CHAT_LEN: MAX_CHAT_LEN,
     MAX_CHAT_ID_LEN: MAX_CHAT_ID_LEN,
+    MAX_MESSAGE_LEN: MAX_MESSAGE_LEN,
     MAX_CHAT_LOG_ENTRIES: MAX_CHAT_LOG_ENTRIES,
     MAX_CHAT_SEEN_IDS: MAX_CHAT_SEEN_IDS,
     MAX_EVENT_LOG_ENTRIES: MAX_EVENT_LOG_ENTRIES,
