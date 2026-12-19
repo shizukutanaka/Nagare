@@ -213,6 +213,7 @@
   var MAX_TURN_CREDENTIAL_LEN = 1024;
   var MAX_SIGNAL_DEPTH = 8;
   var MAX_SIGNAL_RAW_LEN = 262144;
+  var MAX_SIGNAL_CODE_LEN = Math.ceil((MAX_SIGNAL_RAW_LEN * 4) / 3) + 13;
 
   // ---------- CRC32 (IEEE 802.3, polynomial 0xEDB88320) ----------
   var crcTable = null;
@@ -303,9 +304,12 @@
 
   async function decodeSignal(code) {
     if (typeof code !== 'string') return fail('code-format');
-    var cleaned = code.replace(/\s+/g, '');
     // Accept a full link too: take the fragment payload after '#i=' if present.
-    var hashIdx = cleaned.indexOf('#i=');
+    var hashIdx = code.indexOf('#i=');
+    var input = hashIdx >= 0 ? code.slice(hashIdx + 3) : code;
+    if (input.length > MAX_SIGNAL_CODE_LEN) return fail('code-too-large');
+    var cleaned = input.replace(/\s+/g, '');
+    hashIdx = cleaned.indexOf('#i=');
     if (hashIdx >= 0) cleaned = cleaned.slice(hashIdx + 3);
     var parts = cleaned.split('.');
     if (parts.length !== 3) return fail('code-format');
@@ -562,6 +566,7 @@
     MAX_TURN_CREDENTIAL_LEN: MAX_TURN_CREDENTIAL_LEN,
     MAX_SIGNAL_DEPTH: MAX_SIGNAL_DEPTH,
     MAX_SIGNAL_RAW_LEN: MAX_SIGNAL_RAW_LEN,
+    MAX_SIGNAL_CODE_LEN: MAX_SIGNAL_CODE_LEN,
     MAX_TREE_VIEWERS: MAX_TREE_VIEWERS
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

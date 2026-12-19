@@ -207,6 +207,32 @@ test('signal codec rejects compressed bytes larger than the raw limit', async ()
   assert.equal(dec.reason, 'code-too-large');
 });
 
+test('signal codec rejects overlong encoded input before base64 decoding', async () => {
+  assert.equal(core.MAX_SIGNAL_CODE_LEN, 349539);
+  const fixedLen = 'NG1..00000000'.length;
+  const originalAtob = globalThis.atob;
+  let atobCalls = 0;
+  globalThis.atob = function (value) {
+    atobCalls++;
+    return originalAtob(value);
+  };
+  let dec;
+  try {
+    const tooLong = 'NG1.' + 'A'.repeat(core.MAX_SIGNAL_CODE_LEN - fixedLen + 1) + '.00000000';
+    dec = await core.decodeSignal(tooLong);
+  } finally {
+    globalThis.atob = originalAtob;
+  }
+  assert.equal(dec.ok, false);
+  assert.equal(dec.reason, 'code-too-large');
+  assert.equal(atobCalls, 0, 'overlong input must be rejected before base64 decoding');
+
+  const atBoundary = 'NG1.' + 'A'.repeat(core.MAX_SIGNAL_CODE_LEN - fixedLen) + '.00000000';
+  const boundary = await core.decodeSignal(atBoundary);
+  assert.equal(boundary.ok, false);
+  assert.equal(boundary.reason, 'code-checksum', 'boundary-length input must still reach the existing checksum validation');
+});
+
 test('signal codec exposes the raw size limit constant', () => {
   assert.equal(core.MAX_SIGNAL_RAW_LEN, 262144);
 });
