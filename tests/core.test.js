@@ -261,6 +261,7 @@ test('validateSignalPayload enforces size and type limits', () => {
   assert.equal(core.MAX_SDP_LEN, 65536);
   assert.equal(core.MAX_ICE_CANDIDATES, 64);
   assert.equal(core.MAX_CANDIDATE_LEN, 1024);
+  assert.equal(core.MAX_SDP_MID_LEN, core.MAX_CANDIDATE_LEN);
   assert.equal(core.MAX_PEER_NAME_LEN, 200);
   assert.equal(core.MAX_SIGNAL_DEPTH, 8);
   assert.equal(core.validateSignalPayload(samplePayload('offer')).ok, true);
@@ -270,6 +271,7 @@ test('validateSignalPayload enforces size and type limits', () => {
     p => { p.sdp = 'x'.repeat(core.MAX_SDP_LEN + 1); },
     p => { p.ice = Array.from({ length: core.MAX_ICE_CANDIDATES + 1 }, validCandidate); },
     p => { p.ice[0].candidate = 'x'.repeat(core.MAX_CANDIDATE_LEN + 1); },
+    p => { p.ice[0].sdpMid = 'x'.repeat(core.MAX_CANDIDATE_LEN + 1); },
     p => { p.ice[0].sdpMid = 0; },
     p => { p.ice[0].sdpMLineIndex = '0'; },
     p => { p.meta.depth = core.MAX_SIGNAL_DEPTH + 1; },
@@ -292,6 +294,7 @@ test('validateSignalPayload accepts exact payload limits', () => {
     sdpMid: null,
     sdpMLineIndex: null
   }));
+  p.ice[0].sdpMid = '0'.repeat(core.MAX_CANDIDATE_LEN);
   p.meta.depth = core.MAX_SIGNAL_DEPTH;
   p.meta.name = 'x'.repeat(core.MAX_PEER_NAME_LEN);
   assert.equal(core.validateSignalPayload(p).ok, true);
@@ -925,7 +928,7 @@ test('UI collectCandidates stops at the limits decodeSignal enforces', () => {
   ctx.collectCandidates(session);
   const fire = c => session.pc.onicecandidate({ candidate: c });
   for (let i = 0; i < core.MAX_ICE_CANDIDATES + 6; i++) {
-    fire({ candidate: 'candidate:' + i + ' 1 udp 2113937151 10.0.0.' + (i % 250) + ' ' + (40000 + i) + ' typ host generation 0', sdpMid: '0', sdpMLineIndex: 0 });
+    fire({ candidate: 'candidate:' + i + ' 1 udp 2113937151 10.0.0.' + (i % 250) + ' ' + (40000 + i) + ' typ host generation 0', sdpMid: i === 0 ? 'x'.repeat(core.MAX_CANDIDATE_LEN + 1) : '0', sdpMLineIndex: 0 });
   }
   // A duplicate of a collected candidate and an over-long candidate are
   // never collected either.
@@ -933,6 +936,7 @@ test('UI collectCandidates stops at the limits decodeSignal enforces', () => {
   fire({ candidate: 'candidate:' + 'x'.repeat(core.MAX_CANDIDATE_LEN + 1), sdpMid: '0', sdpMLineIndex: 0 });
   assert.equal(session.candidates.length, core.MAX_ICE_CANDIDATES);
   assert.ok(session.candidates.every(c => c.candidate.length <= core.MAX_CANDIDATE_LEN));
+  assert.ok(session.candidates.every(c => typeof c.sdpMid !== 'string' || c.sdpMid.length <= core.MAX_CANDIDATE_LEN));
   // A payload built from what was gathered passes the product's own
   // validation: the failure this guards against was a self-generated
   // code rejected as payload-invalid on the peer's screen.
