@@ -207,6 +207,7 @@
   var MAX_SDP_LEN = 65536;
   var MAX_ICE_CANDIDATES = 64;
   var MAX_CANDIDATE_LEN = 1024;
+  var MAX_SDP_MID_LEN = MAX_CANDIDATE_LEN;
   var MAX_PEER_NAME_LEN = 200;
   var MAX_ICE_SERVER_URL_LEN = 1024;
   var MAX_ICE_SERVER_COUNT = 64;
@@ -340,7 +341,7 @@
     for (var i = 0; i < p.ice.length; i++) {
       var c = p.ice[i];
       if (!c || typeof c.candidate !== 'string' || c.candidate.length > MAX_CANDIDATE_LEN) return fail('payload-invalid');
-      if (c.sdpMid !== null && c.sdpMid !== undefined && typeof c.sdpMid !== 'string') return fail('payload-invalid');
+      if (c.sdpMid !== null && c.sdpMid !== undefined && (typeof c.sdpMid !== 'string' || c.sdpMid.length > MAX_SDP_MID_LEN)) return fail('payload-invalid');
       if (c.sdpMLineIndex !== null && c.sdpMLineIndex !== undefined && (!Number.isInteger(c.sdpMLineIndex) || c.sdpMLineIndex < 0)) return fail('payload-invalid');
     }
     if (!p.meta || typeof p.meta !== 'object') return fail('payload-invalid');
@@ -560,6 +561,7 @@
     MAX_SDP_LEN: MAX_SDP_LEN,
     MAX_ICE_CANDIDATES: MAX_ICE_CANDIDATES,
     MAX_CANDIDATE_LEN: MAX_CANDIDATE_LEN,
+    MAX_SDP_MID_LEN: MAX_SDP_MID_LEN,
     MAX_PEER_NAME_LEN: MAX_PEER_NAME_LEN,
     MAX_ICE_SERVER_URL_LEN: MAX_ICE_SERVER_URL_LEN,
     MAX_ICE_SERVER_COUNT: MAX_ICE_SERVER_COUNT,
@@ -829,6 +831,7 @@
         // with many interfaces could generate a code that Nagare itself
         // refuses as payload-invalid on the peer's screen.
         if (key.length > core.MAX_CANDIDATE_LEN) return;
+        if (typeof e.candidate.sdpMid === 'string' && e.candidate.sdpMid.length > core.MAX_SDP_MID_LEN) return;
         if (session.candSet.has(key)) return;
         if (session.candidates.length >= core.MAX_ICE_CANDIDATES) return;
         session.candSet.add(key);
