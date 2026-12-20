@@ -1027,6 +1027,45 @@ test('UI rememberChatId forgets the oldest ids past MAX_CHAT_SEEN_IDS', () => {
   assert.equal(ctx.seenChat.size, core.MAX_CHAT_SEEN_IDS);
 });
 
+function doSendChatHarness() {
+  const calls = { append: [], broadcast: [], remember: [], log: [] };
+  const ctx = {
+    core,
+    chatSeq: 0,
+    myName: () => 'sender',
+    rememberChatId: id => calls.remember.push(id),
+    appendChat: (m, mine) => calls.append.push([m, mine]),
+    broadcastDc: (m, except) => { calls.broadcast.push([m, except]); return 1; },
+    logEvent: (text, cls) => calls.log.push([text, cls]),
+    t: key => key
+  };
+  vm.createContext(ctx);
+  vm.runInContext(uiFunction('doSendChat'), ctx);
+  return { ctx, calls };
+}
+
+test('UI doSendChat refuses overlong chat before append or broadcast', () => {
+  const { ctx, calls } = doSendChatHarness();
+  const result = ctx.doSendChat('x'.repeat(core.MAX_CHAT_LEN + 1));
+  assert.equal(result, false);
+  assert.deepEqual(calls.append, []);
+  assert.deepEqual(calls.broadcast, []);
+  assert.deepEqual(calls.remember, []);
+  assert.deepEqual(calls.log, [['chatTooLong', 'err']]);
+});
+
+test('UI doSendChat still sends a message exactly at the chat length limit', () => {
+  const { ctx, calls } = doSendChatHarness();
+  const text = 'x'.repeat(core.MAX_CHAT_LEN);
+  const result = ctx.doSendChat(text);
+  assert.equal(result, true);
+  assert.equal(calls.append.length, 1);
+  assert.equal(calls.broadcast.length, 1);
+  assert.equal(calls.append[0][0].text, text);
+  assert.deepEqual(core.parseMessage(JSON.stringify(calls.broadcast[0][0])), calls.broadcast[0][0]);
+  assert.deepEqual(calls.log, []);
+});
+
 // ---------- event log retention bound ----------
 // logEvent appends one div per event with no backing data array, so the
 // DOM children are the only retention; without a bound they grow for the

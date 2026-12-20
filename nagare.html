@@ -609,6 +609,7 @@
       bcStopped: '配信を終了しました。', joined: '応答コードを作りました。配信者へ渡してください。',
       connectedPeer: '接続しました', inviteFromLink: '招待リンクから招待コードを読み込みました。',
       chatNoPeers: '接続中の相手がいないため、チャットを送れませんでした。',
+      chatTooLong: 'チャット本文が長すぎます（上限2000字）。短くして送ってください。',
       micSkipped: 'マイクを取得できなかったため、画面のみで配信します。',
       defaultName: 'ゲスト', childrenUnit: '人がこの端末経由で視聴中',
       uplinkNow: '推定の送信帯域', peerLeftNote: '相手が切断しました',
@@ -643,6 +644,7 @@
       bcStopped: 'Broadcast stopped.', joined: 'Answer code created. Give it to the broadcaster.',
       connectedPeer: 'Connected', inviteFromLink: 'Invite code loaded from the invite link.',
       chatNoPeers: 'No peer is connected, so the chat message was not sent.',
+      chatTooLong: 'Chat message is too long (max 2000 characters). Shorten it and try again.',
       micSkipped: 'Microphone unavailable; streaming screen only.',
       defaultName: 'Guest', childrenUnit: 'viewing through this device',
       uplinkNow: 'Estimated uplink', peerLeftNote: 'Peer disconnected',
@@ -1295,6 +1297,10 @@
   function doSendChat(text) {
     text = (text || '').trim();
     if (!text) return false;
+    if (text.length > core.MAX_CHAT_LEN) {
+      logEvent(t('chatTooLong'), 'err');
+      return false;
+    }
     var msg = core.msgChat(
       'm' + Date.now().toString(36) + '-' + (++chatSeq) + '-' + Math.random().toString(36).slice(2, 8),
       myName(), text, Date.now());
